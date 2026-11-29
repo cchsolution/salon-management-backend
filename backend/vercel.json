@@ -1,23 +1,14 @@
 {
-  "version": 2,
-  "builds": [
-    {
-      "src": "salon_core/wsgi.py",
-      "use": "@vercel/python",
-      "config": {
-        "includeFiles": [
-          "apps/**",
-          "salon_core/**",
-          "templates/**",
-          "requirements.txt"
-        ]
-      }
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "salon_core/wsgi.py": {
+      "maxDuration": 60
     }
-  ],
-  "routes": [
+  },
+  "rewrites": [
     {
-      "src": "/(.*)",
-      "dest": "salon_core/wsgi.py"
+      "source": "/(.*)",
+      "destination": "/salon_core/wsgi.py"
     }
   ]
 }
