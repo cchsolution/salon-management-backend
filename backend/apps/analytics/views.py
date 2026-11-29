@@ -15,6 +15,7 @@ from apps.customers.models import Customer
 from apps.inventory.models import StockLevel
 from apps.tenants.permissions import IsSalonOwner
 from apps.tenants.utils import get_authenticated_salon, get_authenticated_branch
+from apps.analytics.services import get_revenue_graph_data
 
 
 @api_view(['GET'])
@@ -390,6 +391,22 @@ def dashboard_metrics_view(request):
         for a in upcoming_appts_qs
     ]
 
+    # Compute accurate revenue graph data according to requested mode/interval/period
+    requested_mode = str(request.query_params.get('mode') or request.query_params.get('interval') or raw_period or 'week').lower().strip()
+    if requested_mode in ['day', 'today', 'daily', '1d', '24h', '1']:
+        graph_mode = 'day'
+    elif requested_mode in ['month', '30d', '30_days', 'last_30', '30', 'monthly']:
+        graph_mode = 'month'
+    else:
+        graph_mode = 'week'
+
+    graph_data = get_revenue_graph_data(
+        salon,
+        branch=branch,
+        mode=graph_mode,
+        target_date=request.query_params.get('date')
+    )
+
     response_payload = {
         'summary': {
             'today_revenue': float(today_revenue),
@@ -414,14 +431,19 @@ def dashboard_metrics_view(request):
             'clients_trend': clients_trend['formatted'],
             'period': period_label,
             'period_days': num_days,
+            'period_total': graph_data['period_total'],
+            'completed_bookings': graph_data['completed_bookings'],
         },
         'trends': {
             'revenue': revenue_trend,
             'appointments': appointments_trend,
             'clients': clients_trend,
         },
-        'revenue_chart': chart_days,
-        'revenue_graph': chart_days,
+        'revenue_overview': graph_data,
+        'revenue_chart': graph_data['buckets'],
+        'revenue_graph': graph_data['buckets'],
+        'category_totals': graph_data['category_totals'],
+        'period_total': graph_data['period_total'],
         'popular_services': popular_services,
         'top_services': popular_services,
         'today_revenue': float(today_revenue),
@@ -436,6 +458,34 @@ def dashboard_metrics_view(request):
     }
     cache.set(cache_key, response_payload, timeout=20)
     return Response(response_payload)
+
+
+@api_view(['GET'])
+@permission_classes([IsSalonOwner])
+def revenue_graph_view(request):
+    """
+    Dedicated endpoint for accurate Day / Week / Month Revenue Graph data.
+    Modes:
+      - day: 24 hourly buckets
+      - week: 7 daily buckets
+      - month: up to 5 weekly buckets
+    Query params:
+      - mode / period / interval: 'day', 'week', 'month'
+      - branch / branch_id: branch UUID
+      - date: reference date (YYYY-MM-DD)
+    """
+    salon = get_authenticated_salon(request)
+    if not salon:
+        return Response({'error': 'Active salon organization could not be identified.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    raw_branch = request.query_params.get('branch') or request.query_params.get('branch_id')
+    branch = get_authenticated_branch(request, salon, raw_branch) if raw_branch else None
+
+    mode = request.query_params.get('mode') or request.query_params.get('interval') or request.query_params.get('period') or 'week'
+    target_date = request.query_params.get('date')
+
+    data = get_revenue_graph_data(salon, branch=branch, mode=mode, target_date=target_date)
+    return Response(data)
 
 
 @api_view(['GET'])

@@ -252,6 +252,21 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         c_id = safe_uuid(data.get('customer') or data.get('customer_id'))
         if c_id:
             customer = Customer.objects.filter(salon=salon, id=c_id).first()
+        if not customer:
+            cust_phone = str(data.get('customer_phone') or data.get('phone') or '').strip()
+            if cust_phone:
+                cust_fname = str(data.get('customer_name') or data.get('customer_first_name') or data.get('first_name') or 'Retail Customer').strip()
+                cust_lname = str(data.get('customer_last_name') or data.get('last_name') or '').strip()
+                cust_email = str(data.get('customer_email') or data.get('email') or '').strip()
+                customer = Customer.objects.filter(salon=salon, phone=cust_phone).first()
+                if not customer:
+                    customer = Customer.objects.create(
+                        salon=salon,
+                        phone=cust_phone,
+                        first_name=cust_fname,
+                        last_name=cust_lname,
+                        email=cust_email
+                    )
 
         appointment = None
         a_id = safe_uuid(data.get('appointment') or data.get('appointment_id'))
@@ -508,7 +523,18 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         Generates standard dynamic UPI QR request for this invoice.
         Enables seamless mobile scan & pay (GPay, PhonePe, Paytm) in INR.
         """
-        invoice = self.get_object()
+        invoice = None
+        pk_uuid = safe_uuid(pk)
+        if pk_uuid:
+            invoice = Invoice.objects.filter(id=pk_uuid).first()
+        if not invoice:
+            invoice = Invoice.objects.filter(invoice_number__iexact=str(pk).strip()).first()
+        if not invoice:
+            try:
+                invoice = self.get_object()
+            except Exception:
+                return Response({'error': 'Invoice not found.'}, status=status.HTTP_404_NOT_FOUND)
+
         amount_to_pay = invoice.balance_due
         if amount_to_pay <= Decimal('0.00'):
             return Response({'message': 'This invoice has already been fully paid.', 'paid': True})
@@ -533,15 +559,17 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     def pdf(self, request, pk=None):
         """
         Generates and downloads a clean, branded PDF invoice.
+        Supports lookup by UUID or invoice_number.
         """
         try:
+            invoice = None
             pk_uuid = safe_uuid(pk)
-            if not pk_uuid:
-                return Response({'error': f'Invalid invoice identifier: {pk}'}, status=status.HTTP_404_NOT_FOUND)
-
-            invoice = Invoice.objects.filter(id=pk_uuid).select_related('salon', 'branch', 'customer').prefetch_related('items__product', 'items__service').first()
+            if pk_uuid:
+                invoice = Invoice.objects.filter(id=pk_uuid).select_related('salon', 'branch', 'customer').prefetch_related('items__product', 'items__service').first()
             if not invoice:
-                return Response({'error': 'Invoice not found.'}, status=status.HTTP_404_NOT_FOUND)
+                invoice = Invoice.objects.filter(invoice_number__iexact=str(pk).strip()).select_related('salon', 'branch', 'customer').prefetch_related('items__product', 'items__service').first()
+            if not invoice:
+                return Response({'error': f'Invoice not found with identifier: {pk}'}, status=status.HTTP_404_NOT_FOUND)
 
             # Tenant permission check
             user = request.user
@@ -561,13 +589,14 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], permission_classes=[IsOwnerOrReceptionist])
     def record_payment(self, request, pk=None):
         try:
+            invoice = None
             pk_uuid = safe_uuid(pk)
-            if not pk_uuid:
-                return Response({'error': f'Invalid invoice identifier: {pk}'}, status=status.HTTP_404_NOT_FOUND)
-
-            invoice = Invoice.objects.filter(id=pk_uuid).first()
+            if pk_uuid:
+                invoice = Invoice.objects.filter(id=pk_uuid).first()
             if not invoice:
-                return Response({'error': 'Invoice not found.'}, status=status.HTTP_404_NOT_FOUND)
+                invoice = Invoice.objects.filter(invoice_number__iexact=str(pk).strip()).first()
+            if not invoice:
+                return Response({'error': f'Invoice not found with identifier: {pk}'}, status=status.HTTP_404_NOT_FOUND)
 
             amount = parse_dec(request.data.get('amount'), default=str(invoice.balance_due))
             method = request.data.get('payment_method', PaymentMethod.UPI)

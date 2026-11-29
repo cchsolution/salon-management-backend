@@ -8,6 +8,8 @@ from django.http import JsonResponse
 def health_check(request):
     return JsonResponse({'status': 'ok', 'service': 'LuxeSalon API', 'version': '2.0.0'})
 
+from apps.pos.views import InvoiceViewSet
+
 urlpatterns = [
     path('', health_check, name='root-health'),
     path('health/', health_check, name='slash-health'),
@@ -22,14 +24,19 @@ urlpatterns = [
     path('api/crm/', include('apps.customers.urls')),
     path('api/customers/', include('apps.customers.urls')),
     path('api/appointments/', include('apps.appointments.urls')),
+    path('api/bookings/', include('apps.appointments.urls')),
     path('api/builder/', include('apps.website_builder.urls')),
     path('api/website-builder/', include('apps.website_builder.urls')),
     path('api/pos/', include('apps.pos.urls')),
+    path('api/invoices/', include('apps.pos.urls')),
     path('api/inventory/', include('apps.inventory.urls')),
     path('api/loyalty/', include('apps.loyalty.urls')),
     path('api/notifications/', include('apps.notifications.urls')),
     path('api/analytics/', include('apps.analytics.urls')),
     path('api/reports/', include('apps.analytics.urls')),
+    # Direct aliases for retail products in POS
+    path('api/retail-products/', InvoiceViewSet.as_view({'get': 'retail_products'}), name='api-retail-products'),
+    path('api/retail_products/', InvoiceViewSet.as_view({'get': 'retail_products'}), name='api-retail-products-underscore'),
 ]
 
 

@@ -232,12 +232,23 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             return Response({'error': 'Both date and start_time are required.'}, status=status.HTTP_400_BAD_REQUEST)
 
         try:
-            target_date = datetime.date.fromisoformat(date_str)
+            date_str_clean = str(date_str).strip()
+            if '/' in date_str_clean:
+                parts = date_str_clean.split('/')
+                if len(parts) == 3 and len(parts[2]) == 4:
+                    target_date = datetime.date(int(parts[2]), int(parts[1]), int(parts[0]))
+                elif len(parts) == 3 and len(parts[0]) == 4:
+                    target_date = datetime.date(int(parts[0]), int(parts[1]), int(parts[2]))
+                else:
+                    target_date = datetime.date.fromisoformat(date_str_clean)
+            else:
+                target_date = datetime.date.fromisoformat(date_str_clean)
+
             if len(start_time_str.split(':')) == 2:
                 start_time_str += ':00'
             start_time = datetime.time.fromisoformat(start_time_str)
         except Exception:
-            return Response({'error': 'Invalid date (YYYY-MM-DD) or start_time (HH:MM) format.'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'error': 'Invalid date (YYYY-MM-DD or DD/MM/YYYY) or start_time (HH:MM) format.'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Duration & price calculation
         total_duration = 0
